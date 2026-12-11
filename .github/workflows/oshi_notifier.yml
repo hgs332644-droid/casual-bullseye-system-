@@ -1,0 +1,157 @@
+# 推し通知: テストと各 OS 向けアプリのビルド
+#
+# - push のたびにテストと全 OS のビルドを実行し、成果物 (Artifacts) をアップロードする
+# - v で始まるタグ (例: v1.0.0) を push すると GitHub Release にも添付する
+name: 推し通知 build
+
+on:
+  push:
+    paths:
+      - "oshi_notifier/**"
+      - ".github/workflows/oshi_notifier.yml"
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "oshi_notifier/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+defaults:
+  run:
+    working-directory: oshi_notifier
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build apk --release
+      - run: mv build/app/outputs/flutter-apk/app-release.apk oshi-notifier-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oshi-notifier-android
+          path: oshi_notifier/oshi-notifier-android.apk
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build windows --release
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath oshi-notifier-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oshi-notifier-windows
+          path: oshi_notifier/oshi-notifier-windows.zip
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build macos --release
+      - name: Zip
+        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/OshiNotifier.app oshi-notifier-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oshi-notifier-macos
+          path: oshi_notifier/oshi-notifier-macos.zip
+
+  ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      # 署名なしの .ipa。AltStore / Sideloadly などで自分の Apple ID で署名してインストールする
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr oshi-notifier-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oshi-notifier-ios-unsigned
+          path: oshi_notifier/oshi-notifier-ios-unsigned.ipa
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build linux --release
+      - run: tar czf oshi-notifier-linux.tar.gz -C build/linux/x64/release bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oshi-notifier-linux
+          path: oshi_notifier/oshi-notifier-linux.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows, macos, ios, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
