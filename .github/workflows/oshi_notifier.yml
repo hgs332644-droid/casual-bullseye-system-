@@ -6,11 +6,14 @@ name: 推し通知 build
 
 on:
   push:
+    # tags だけを書くとブランチへの push で動かなくなるため branches も指定する
+    branches:
+      - "**"
+    tags:
+      - "v*"
     paths:
       - "oshi_notifier/**"
       - ".github/workflows/oshi_notifier.yml"
-    tags:
-      - "v*"
   pull_request:
     paths:
       - "oshi_notifier/**"
