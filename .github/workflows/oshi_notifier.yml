@@ -34,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # トレイ用ライブラリ (nativeapi) のネイティブコードをテスト時にもビルドするため
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
